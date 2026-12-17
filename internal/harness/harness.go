@@ -93,6 +93,18 @@ const (
 	EnvMistralAPIKey    = "RNES_MISTRAL_API_KEY"
 )
 
+// withEnv returns env with key set to value, replacing any earlier entry
+// rather than leaving a duplicate whose winner depends on the reader.
+func withEnv(env []string, key, value string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if !strings.HasPrefix(e, key+"=") {
+			out = append(out, e)
+		}
+	}
+	return append(out, key+"="+value)
+}
+
 // Options selects how a harness is run.
 type Options struct {
 	// Sandbox runs the agent in a Docker container instead of on the host.

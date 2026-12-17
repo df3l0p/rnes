@@ -38,7 +38,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 var projectDirs = []string{".opencode/skills", ".opencode/skill", ".agent/skills", ".vibe/skills", ".claude/skills", ".agents/skills"}
 
 // opencodeProjectDirs are the subset of projectDirs that opencode itself reads
-// (used by DiscoverProject and DiscoverAll when generating opencode commands).
+// (used to report project-skill collisions for opencode).
 var opencodeProjectDirs = []string{".opencode/skills", ".opencode/skill", ".claude/skills", ".agents/skills"}
 
 // projectDirsFor returns the project directories the named harness reads, so
@@ -404,102 +404,6 @@ func (r *resolver) all() {
 			r.chosen[name] = Skill{Name: name, Path: p, Dir: dir, Source: src}
 		}
 	}
-}
-
-// DiscoverProject lists the skills the project at cwd defines, in its
-// .opencode/skills (and legacy .opencode/skill), .claude/skills and
-// .agents/skills folders. It is for a session that only sees cwd (the
-// sandbox mounts just the working directory). Like DiscoverAll, it skips
-// entries that aren't valid skills without a word.
-func DiscoverProject(cwd string) []Skill {
-	return discover(projectSources(cwd, false))
-}
-
-// DiscoverAll lists the skills a host session in cwd has available: the
-// project's own (the working directory, and each parent up to the
-// repository root, nearer ones winning a name), then the global folders. The
-// first source wins a name.
-//
-// Nothing was asked for here, unlike -skill all, so an entry that isn't a
-// valid skill is skipped silently rather than warned about on every launch.
-// The scope is also narrower than opencode's: a skill must be a folder with
-// a SKILL.md directly inside a skills folder, with a name that is a valid
-// skill name, so flat skills/<name>.md files, deeper SKILL.md files and
-// unconventional names get no command.
-func DiscoverAll(home, cwd string) []Skill {
-	srcs := projectSources(cwd, true)
-	for _, d := range globalSources(home) {
-		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
-			srcs = append(srcs, d)
-		}
-	}
-	return discover(srcs)
-}
-
-// projectSources are the skill folders that exist in the project, nearest
-// first and in opencode's precedence order within a directory. With walk,
-// that is cwd and every parent up to the repository root (the nearest
-// directory holding a .git); without a repository above cwd, or without
-// walk, cwd alone.
-func projectSources(cwd string, walk bool) []string {
-	var out []string
-	for _, dir := range projectLevels(cwd, walk) {
-		for _, d := range opencodeProjectDirs {
-			p := filepath.Join(dir, d)
-			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
-				out = append(out, p)
-			}
-		}
-	}
-	return out
-}
-
-// projectLevels are the directories projectSources looks in, nearest first.
-func projectLevels(cwd string, walk bool) []string {
-	if !walk {
-		return []string{cwd}
-	}
-	var levels []string
-	for dir := cwd; ; dir = filepath.Dir(dir) {
-		levels = append(levels, dir)
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			return levels
-		}
-		if filepath.Dir(dir) == dir {
-			return []string{cwd}
-		}
-	}
-}
-
-// globalSources are the host folders opencode reads global skills from, in
-// precedence order. OPENCODE_CONFIG_DIR replaces opencode's global config
-// directory, and so its skills folders, but not the .agents and .claude
-// compatibility folders. Unlike DefaultSources it includes the legacy
-// singular skill folder, which opencode v2 still reads but -skill doesn't
-// search.
-func globalSources(home string) []string {
-	cfg := filepath.Join(home, ".config", "opencode")
-	if dir := os.Getenv("OPENCODE_CONFIG_DIR"); dir != "" {
-		cfg = dir
-	}
-	return []string{
-		filepath.Join(cfg, "skills"),
-		filepath.Join(cfg, "skill"),
-		filepath.Join(home, ".agents", "skills"),
-		filepath.Join(home, ".claude", "skills"),
-	}
-}
-
-// discover lists the skills in srcs, the first source winning a name.
-func discover(srcs []string) []Skill {
-	r := resolver{sources: srcs, chosen: map[string]Skill{}}
-	r.all()
-	out := make([]Skill, 0, len(r.chosen))
-	for _, s := range r.chosen {
-		out = append(out, s)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
 }
 
 const invalidNameReason = "not a valid skill name (lowercase letters and digits separated by single hyphens, at most 64 characters)"

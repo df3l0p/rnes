@@ -205,9 +205,6 @@ func TestAgyRunCreatesLabeledAuthVolumeWithoutRequiringConfigure(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	workdir := t.TempDir()
 	skillDir := t.TempDir()
-	// Also place a project skill in .opencode/skills to verify agy does NOT
-	// generate synthetic opencode command files.
-	mkSkill(t, filepath.Join(workdir, ".opencode", "skills"), "proj-only")
 
 	h, err := New("agy", Options{
 		Sandbox: true,

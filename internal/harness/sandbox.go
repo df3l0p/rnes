@@ -109,14 +109,11 @@ type sandboxProfile struct {
 	// they all land at the volume's root.
 	authMountTargets []string
 	// skillsConfigHome is the container parent directory staged from the host
-	// when skills (or skill commands) are mounted.
+	// when skills are mounted or the generated config lives inside it.
 	skillsConfigHome string
 	// skillsRelDir is the path relative to skillsConfigHome where each skill
 	// is mounted read-only.
 	skillsRelDir string
-	// generateSkillCommands enables opencode's synthetic /<skill> command
-	// generation into skillsConfigHome.
-	generateSkillCommands bool
 	// webUI reports whether the harness serves opencode's web UI, which rnes
 	// can expose on a loopback port and open in the browser.
 	webUI bool
@@ -534,22 +531,14 @@ func (s *Sandbox) Run(dir, providerKey, modelID string) error {
 		}
 	}
 
-	// Stage the skills parent directory when skills are attached (or, for
-	// opencode, when project skills get synthetic /<name> commands), and for
-	// a harness whose generated config lives inside it.
-	var commands []string
-	if s.profile.generateSkillCommands {
-		commands = s.skillCommandNames(dir)
-	}
-	if len(s.skills) > 0 || len(commands) > 0 || s.profile.configInHome != "" {
+	// Stage the skills parent directory when skills are attached, and for a
+	// harness whose generated config lives inside it.
+	if len(s.skills) > 0 || s.profile.configInHome != "" {
 		home, err := stageSkillsHome(s.profile.skillsRelDir, s.skills)
 		if err != nil {
 			return err
 		}
 		s.configHome = home
-		if s.profile.generateSkillCommands {
-			s.writeSkillCommands(home, commands)
-		}
 		if s.profile.configInHome != "" {
 			if err := s.writeConfigInHome(home); err != nil {
 				removeStagedHome(home)
@@ -1121,48 +1110,6 @@ func stageSkillsHome(relDir string, attached []skills.Skill) (string, error) {
 		}
 	}
 	return dir, nil
-}
-
-// skillCommandNames lists the skills the sandbox gets a /<name> command for:
-// the attached ones plus the project's own, which come through the mounted
-// workdir. A name opencode already has a command for is left out with a
-// warning (see commandNames); project commands win in the container anyway.
-// Only cwd is checked, not its ancestors: only the workdir is mounted, so
-// host ancestors are not visible in the container.
-func (s *Sandbox) skillCommandNames(cwd string) []string {
-	names := make([]string, 0, len(s.skills))
-	seen := make(map[string]bool, len(s.skills))
-	for _, sk := range s.skills {
-		names = append(names, sk.Name)
-		seen[sk.Name] = true
-	}
-	for _, sk := range skills.DiscoverProject(cwd) {
-		if !seen[sk.Name] {
-			names = append(names, sk.Name)
-			seen[sk.Name] = true
-		}
-	}
-	sort.Strings(names)
-	names, warnings := commandNames(commandScope{cwd: cwd, stop: cwd}, names)
-	for _, w := range warnings {
-		fmt.Fprintf(os.Stderr, "rnes: warning: %s\n", w)
-	}
-	return names
-}
-
-// writeSkillCommands writes a /<name> command file per name into the staged
-// ~/.config (see opencode_commands.go), so the session can invoke the skills
-// like host commands. A failed write warns but doesn't stop the session: the
-// skills themselves still work.
-func (s *Sandbox) writeSkillCommands(home string, names []string) {
-	if len(names) == 0 {
-		return
-	}
-	if err := writeCommandFiles(home, names); err != nil {
-		fmt.Fprintf(os.Stderr, "rnes: warning: writing the sandbox's skill commands: %v\n", err)
-		return
-	}
-	fmt.Fprintf(os.Stderr, "rnes: skill commands: /%s\n", strings.Join(names, ", /"))
 }
 
 // removeStagedHome removes a staged config home. A harness may leave
