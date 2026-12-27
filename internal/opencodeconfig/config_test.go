@@ -268,3 +268,52 @@ func TestSetModelSetsTheTopLevelDefault(t *testing.T) {
 		t.Errorf("model = %v, want llama-cpp/m2", got["model"])
 	}
 }
+
+func TestReadReturnsConfigAsIs(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "opencode.jsonc")
+	// JSONC with a comment and a provider that has an apiKey.
+	raw := `{
+  // a comment
+  "theme": "dark",
+  "providers": {
+    "openrouter": {
+      "settings": {"apiKey": "sk-or-secret"}
+    }
+  }
+}`
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Read(path)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	var got map[string]interface{}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, out)
+	}
+	if got["theme"] != "dark" {
+		t.Errorf("theme = %v, want dark", got["theme"])
+	}
+	providers, _ := got["providers"].(map[string]interface{})
+	if _, ok := providers["openrouter"]; !ok {
+		t.Errorf("openrouter provider missing: %v", providers)
+	}
+	// No provider was added.
+	if len(providers) != 1 {
+		t.Errorf("providers = %v, want only openrouter", providers)
+	}
+	// A missing file reads as an empty config.
+	out, err = Read(filepath.Join(dir, "absent.jsonc"))
+	if err != nil {
+		t.Fatalf("Read(absent): %v", err)
+	}
+	got = map[string]interface{}{}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("absent output is not valid JSON: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("absent file = %v, want empty config", got)
+	}
+}

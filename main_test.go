@@ -766,3 +766,132 @@ func TestWebAndNoWebAreMutuallyExclusive(t *testing.T) {
 		t.Errorf("validate(-web with agy) = %v, want an error", err)
 	}
 }
+
+func TestValidateRejectsNoLlamaWithHostAndPortOnHost(t *testing.T) {
+	for _, cfg := range []cliConfig{
+		{noLlama: true, hostSet: true},
+		{noLlama: true, portSet: true},
+		{noLlama: true, hostSet: true, portSet: true},
+	} {
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "-no-llama") {
+			t.Errorf("validate(%+v) = %v, want an error naming -no-llama", cfg, err)
+		}
+	}
+	// With -sandbox the check happens later in newSession (which knows the
+	// harness), so validate alone accepts it.
+	if err := (cliConfig{noLlama: true, sandbox: true, hostSet: true}).validate(); err != nil {
+		t.Errorf("validate(noLlama+sandbox+host) = %v, want nil (checked in newSession)", err)
+	}
+	// Without -no-llama, -host on the host is fine.
+	if err := (cliConfig{hostSet: true}).validate(); err != nil {
+		t.Errorf("validate(host) = %v, want nil", err)
+	}
+}
+
+func TestIgnoresCloudKeysOnlyForAgy(t *testing.T) {
+	for _, tc := range []struct {
+		harness string
+		noLlama bool
+		want    bool
+	}{
+		{"agy", false, true},
+		{"agy", true, true},
+		{"opencode", false, false},
+		{"opencode", true, false},
+		{"vibe", false, false},
+		{"vibe", true, false},
+	} {
+		c := cliConfig{sandbox: true, harness: tc.harness, noLlama: tc.noLlama}
+		if got := c.ignoresCloudKeys(); got != tc.want {
+			t.Errorf("ignoresCloudKeys(harness=%s, noLlama=%v) = %v, want %v", tc.harness, tc.noLlama, got, tc.want)
+		}
+	}
+	// Without -sandbox, keys are dropped earlier (sessionCredential), so
+	// ignoresCloudKeys is always false.
+	if (cliConfig{harness: "agy"}).ignoresCloudKeys() {
+		t.Error("ignoresCloudKeys without -sandbox = true, want false")
+	}
+}
+
+func TestUsesMistral(t *testing.T) {
+	for _, tc := range []struct {
+		harness string
+		want    bool
+	}{
+		{"opencode", true},
+		{"vibe", true},
+		{"agy", false},
+	} {
+		if got := (cliConfig{harness: tc.harness}).usesMistral(); got != tc.want {
+			t.Errorf("usesMistral(%s) = %v, want %v", tc.harness, got, tc.want)
+		}
+	}
+}
+
+func TestNewSessionKeepsCloudKeysWithNoLlamaFlag(t *testing.T) {
+	// With -cloud, opencode and vibe keep their cloud keys: those keys are
+	// the point of the session.
+	for _, harnessName := range []string{"opencode", "vibe"} {
+		var buf bytes.Buffer
+		cfg, _, _, err := newSession(cliConfig{sandbox: true, noLlama: true, harness: harnessName, mistralKey: "mis-x"}, t.TempDir(), t.TempDir(), &buf)
+		if err != nil {
+			t.Fatalf("newSession(%s, -no-llama): %v", harnessName, err)
+		}
+		if cfg.mistralKey != "mis-x" {
+			t.Errorf("%s: mistralKey = %q, want it kept with -no-llama", harnessName, cfg.mistralKey)
+		}
+		if strings.Contains(buf.String(), "ignored") {
+			t.Errorf("%s: output = %q, want no ignore note", harnessName, buf.String())
+		}
+	}
+	// opencode also keeps the OpenRouter key with -no-llama.
+	var buf bytes.Buffer
+	cfg, _, _, err := newSession(cliConfig{sandbox: true, noLlama: true, harness: "opencode", openrouterKey: "sk-or-x"}, t.TempDir(), t.TempDir(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.openrouterKey != "sk-or-x" {
+		t.Errorf("opencode: openrouterKey = %q, want it kept with -no-llama", cfg.openrouterKey)
+	}
+}
+
+func TestNewSessionStillDropsCloudKeysForAgyWithNoLlamaFlag(t *testing.T) {
+	// agy has no OpenRouter or Mistral provider, so -no-llama must not keep
+	// those keys: they would sit in the sandbox unused.
+	var buf bytes.Buffer
+	cfg, _, _, err := newSession(cliConfig{sandbox: true, noLlama: true, harness: "agy", mistralKey: "mis-x", openrouterKey: "sk-or-x"}, t.TempDir(), t.TempDir(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.mistralKey != "" {
+		t.Errorf("mistralKey = %q, want it dropped for agy even with -no-llama", cfg.mistralKey)
+	}
+	if cfg.openrouterKey != "" {
+		t.Errorf("openrouterKey = %q, want it dropped for agy even with -no-llama", cfg.openrouterKey)
+	}
+	if !strings.Contains(buf.String(), "RNES_MISTRAL_API_KEY is ignored") || !strings.Contains(buf.String(), "RNES_OPENROUTER_API_KEY is ignored") {
+		t.Errorf("output = %q, want both ignore notes", buf.String())
+	}
+}
+
+func TestCheckModelServerFlagsMentionsNoLlama(t *testing.T) {
+	err := checkModelServerFlags(cliConfig{noLlama: true, harness: "opencode", hostSet: true}, false)
+	if err == nil || !strings.Contains(err.Error(), "-no-llama") {
+		t.Errorf("err = %v, want one naming -no-llama", err)
+	}
+	// Without -no-llama, the error names the harness as before.
+	err = checkModelServerFlags(cliConfig{harness: "agy", portSet: true}, false)
+	if err == nil || !strings.Contains(err.Error(), "-harness agy") {
+		t.Errorf("err = %v, want one naming -harness agy", err)
+	}
+}
+
+func TestHarnessOptionsCarryNoLlama(t *testing.T) {
+	opts := harnessOptions(cliConfig{noLlama: true}, nil, nil)
+	if !opts.NoLlama {
+		t.Error("NoLlama was not carried over")
+	}
+	if plain := harnessOptions(cliConfig{}, nil, nil); plain.NoLlama {
+		t.Error("default options have NoLlama=true, want false")
+	}
+}

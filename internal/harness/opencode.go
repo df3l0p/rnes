@@ -21,6 +21,9 @@ type Opencode struct {
 	// openWeb starts a known server, opens the web UI, and runs the TUI as a
 	// client of it, so both share one session.
 	openWeb bool
+	// noLlama skips the local llama-server: the session uses the cloud
+	// providers in the user's own config.
+	noLlama bool
 }
 
 func newOpencode(opts Options) (Harness, error) {
@@ -32,7 +35,14 @@ func newOpencode(opts Options) (Harness, error) {
 	if opts.Sandbox {
 		return newSandbox(opts, configPath), nil
 	}
-	return Opencode{configPath: configPath, args: opts.Args, openWeb: opts.WebOpen}, nil
+	return Opencode{configPath: configPath, args: opts.Args, openWeb: opts.WebOpen, noLlama: opts.NoLlama}, nil
+}
+
+// NeedsModelServer reports whether this host session uses a local
+// llama-server. With -no-llama it does not: opencode runs against the cloud
+// providers in the user's own config.
+func (o Opencode) NeedsModelServer() bool {
+	return !o.noLlama
 }
 
 func opencodeProfile(hostConfig string) sandboxProfile {
@@ -57,9 +67,17 @@ func opencodeProfile(hostConfig string) sandboxProfile {
 
 // renderOpencodeConfig writes a copy of the host opencode config, with the
 // provider pointed at baseURL as seen from inside a container, and every
-// provider's literal apiKey stripped.
+// provider's literal apiKey stripped. With -no-llama (baseURL empty) no
+// llama-server provider is added: the host config's own cloud providers are
+// kept as-is (their keys stripped, replaced by proxy-injected placeholders).
 func renderOpencodeConfig(s *Sandbox, hostConfig, providerKey, baseURL string, modelIDs []string) ([]byte, error) {
-	out, err := opencodeconfig.Render(hostConfig, providerKey, opencodeProvider(baseURL, modelIDs))
+	var out []byte
+	var err error
+	if baseURL == "" {
+		out, err = opencodeconfig.Read(hostConfig)
+	} else {
+		out, err = opencodeconfig.Render(hostConfig, providerKey, opencodeProvider(baseURL, modelIDs))
+	}
 	if err != nil {
 		return nil, err
 	}

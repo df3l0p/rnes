@@ -154,6 +154,10 @@ type Options struct {
 	// ModelSet reports whether -model was explicitly passed on the command
 	// line (used by harnesses whose own settings pick the model by default).
 	ModelSet bool
+	// NoLlama skips the local llama-server entirely: the harness runs against
+	// its own cloud/subscription backend (OpenRouter, Mistral, Google) and
+	// no model server is started, health-checked, or pointed at.
+	NoLlama bool
 	// Args are trailing command-line arguments after "--" forwarded to the
 	// agent executable.
 	Args []string

@@ -53,6 +53,27 @@ func Render(path, providerKey string, provider Provider) ([]byte, error) {
 	return out, nil
 }
 
+// Read returns the config at path (a missing file counts as "{}") re-encoded
+// as JSON, without adding or changing any provider. Comments are stripped.
+// It is for callers that want a normalized copy of the config as-is.
+func Read(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	config := map[string]interface{}{}
+	if stripped := stripJSONComments(raw); len(bytes.TrimSpace(stripped)) > 0 {
+		if err := json.Unmarshal(stripped, &config); err != nil {
+			return nil, fmt.Errorf("%s: parsing: %w", path, err)
+		}
+	}
+	out, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("%s: encoding: %w", path, err)
+	}
+	return append(out, '\n'), nil
+}
+
 func render(raw []byte, providerKey string, provider Provider) ([]byte, error) {
 	config := map[string]interface{}{}
 	if stripped := stripJSONComments(raw); len(bytes.TrimSpace(stripped)) > 0 {

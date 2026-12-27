@@ -8,7 +8,9 @@ It can also run a harness that uses its own cloud backend instead of a local
 model: `rnes -sandbox -harness agy` starts the Google Antigravity CLI (`agy`)
 against your Google subscription, with no `llama-server` involved (see
 *Antigravity* below). `-harness vibe` runs the Mistral Vibe CLI against the
-local model, on the host or in the sandbox (see *Vibe* below).
+local model, on the host or in the sandbox (see *Vibe* below). With `-no-llama`,
+any harness skips llama.cpp entirely and runs against its cloud backend
+(OpenRouter, Mistral, Google) — see *No-llama mode* below.
 
 Concretely, running `rnes` in a project:
 
@@ -24,8 +26,9 @@ Concretely, running `rnes` in a project:
 4. On exit, stops the `llama-server` it started — unless another `rnes`
    process is still using it, in which case it's left running.
 
-With a cloud harness (`agy`) steps 1, 2 and 4 are skipped: the agent talks to
-its own provider, and only the sandbox's egress proxy runs alongside it.
+With a cloud harness (`agy`) or with `-no-llama`, steps 1, 2 and 4 are skipped:
+the agent talks to its own provider, and only the sandbox's egress proxy runs
+alongside it.
 
 ## Requirements
 
@@ -37,7 +40,7 @@ its own provider, and only the sandbox's egress proxy runs alongside it.
 - llama.cpp on `PATH` for harnesses that use a local model: either the unified
   `llama` CLI (`llama serve`) or the older standalone `llama-server` binary. On
   macOS, `brew install llama.cpp` provides both. Not needed for
-  `-harness agy`.
+  `-harness agy` or with `-no-llama`.
 - `git` on `PATH` for `-worktree`.
 
 ## Install
@@ -74,6 +77,7 @@ the session's generated config so it starts on it.
 | `-port`     | `8080`                                            | llama-server port; rejected for harnesses that don't use llama-server |
 | `-harness`  | `opencode`                                        | Coding agent to run: `opencode`, `agy` (see *Antigravity* below) or `vibe` (see *Vibe* below) |
 | `-sandbox`  | off                                               | Run the agent in a Docker container (see below)  |
+| `-no-llama` | off                                               | Skip llama.cpp entirely: the harness runs against its own cloud backend (OpenRouter, Mistral, Google); `-host` and `-port` are rejected (see *No-llama mode* below) |
 | `-worktree` | none                                              | Create (or reuse) the linked git worktree `<repository>/.worktree/<name>` and run the session there; works on the host and with `-sandbox` (see *Worktrees* below) |
 | `-image`    | `default`                                         | Bundled sandbox image to use (see below; requires `-sandbox`) |
 | `-build`    | off                                               | Rebuild the sandbox image even if it exists (requires `-sandbox`) |
@@ -615,6 +619,29 @@ rnes -sandbox -skills-dir ~/team-skills -skill deploy
   trust and are happy to send to the model.
 - Like the other sandbox flags, `-skill` and `-skills-dir` require `-sandbox`,
   and `-sandbox-update` ignores them with a note.
+
+### No-llama mode (`-no-llama`)
+
+`rnes -no-llama` skips llama.cpp entirely: no `llama-server` is started, checked,
+or stopped, and no model is downloaded. The harness runs against its own cloud
+backend instead:
+
+- **opencode**: uses the cloud providers in your own config (OpenRouter,
+  Mistral, …). On the host, your config is read as-is. In the sandbox
+  (`-sandbox -no-llama`), the session config is copied from your host config
+  without the llama-server provider; cloud API keys are stripped and replaced
+  by placeholders the egress proxy injects (set `RNES_OPENROUTER_API_KEY`
+  and/or `RNES_MISTRAL_API_KEY`).
+- **vibe**: uses Vibe's own providers (Mistral). On the host, `VIBE_ACTIVE_MODEL`
+  is left unset so Vibe starts on its own default. In the sandbox, the generated
+  config carries no llama-server provider; set `RNES_MISTRAL_API_KEY` (or sign
+  in with Vibe on macOS and rnes reads the Keychain) for the proxy to inject.
+- **agy**: already cloud-only (see *Antigravity* below); `-no-llama` changes
+  nothing for it.
+
+`-host` and `-port` are rejected with `-no-llama` (there is no llama-server to
+point at). `-model` is forwarded only to harnesses that accept it (agy's
+`--model`); for opencode and vibe it is ignored in no-llama mode.
 
 ### Antigravity (`-harness agy`)
 

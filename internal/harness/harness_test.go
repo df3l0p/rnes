@@ -62,3 +62,36 @@ func TestModelServerCapabilityMatchesTheConstructedHarness(t *testing.T) {
 		}
 	}
 }
+
+// TestNoLlamaOptionOverridesNeedsModelServer verifies that Options.NoLlama makes
+// every harness skip the local llama-server, on the host and in the sandbox.
+func TestNoLlamaOptionOverridesNeedsModelServer(t *testing.T) {
+	for _, name := range Names() {
+		// Sandbox: the profile's needsModelServer is overridden.
+		h, err := New(name, Options{Sandbox: true, NoLlama: true})
+		if err != nil {
+			t.Fatalf("New(%q, sandbox+no-llama): %v", name, err)
+		}
+		if NeedsModelServer(h) {
+			t.Errorf("%s sandbox+no-llama: NeedsModelServer = true, want false", name)
+		}
+	}
+	// Host opencode and vibe: the struct carries the no-llama flag.
+	for _, name := range []string{"opencode", "vibe"} {
+		h, err := New(name, Options{NoLlama: true})
+		if err != nil {
+			t.Fatalf("New(%q, no-llama): %v", name, err)
+		}
+		if NeedsModelServer(h) {
+			t.Errorf("%s host+no-llama: NeedsModelServer = true, want false", name)
+		}
+		// Without NoLlama, host harnesses still need the model server.
+		h2, err := New(name, Options{})
+		if err != nil {
+			t.Fatalf("New(%q): %v", name, err)
+		}
+		if !NeedsModelServer(h2) {
+			t.Errorf("%s host: NeedsModelServer = false, want true", name)
+		}
+	}
+}

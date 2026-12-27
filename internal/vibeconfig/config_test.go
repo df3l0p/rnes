@@ -398,3 +398,32 @@ func TestManagedBlockIsValidTOML(t *testing.T) {
 		t.Errorf("models = %+v, want both ids with the quote intact", parsed.Models)
 	}
 }
+
+func TestRenderNoLlamaModeOmitsLlamaServerProvider(t *testing.T) {
+	out, err := Render("", nil)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if err := checkTOML(out); err != nil {
+		t.Fatalf("no-llama config is not valid TOML: %v\n%s", err, out)
+	}
+	s := string(out)
+	if strings.Contains(s, ProviderName) {
+		t.Errorf("no-llama config mentions %q:\n%s", ProviderName, s)
+	}
+	if strings.Contains(s, "[[providers]]") {
+		t.Errorf("no-llama config has a provider block:\n%s", s)
+	}
+	if strings.Contains(s, "[[models]]") {
+		t.Errorf("no-llama config has a model block:\n%s", s)
+	}
+	if strings.Contains(s, "active_model") {
+		t.Errorf("no-llama config sets active_model:\n%s", s)
+	}
+	// Telemetry and friends are still disabled.
+	for _, want := range []string{"enable_telemetry = false", "enable_update_checks = false", "enable_auto_update = false", "enable_connectors = false"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("no-llama config is missing %q:\n%s", want, s)
+		}
+	}
+}

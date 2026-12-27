@@ -264,6 +264,9 @@ func newSandboxWithProfile(opts Options, profile sandboxProfile) *Sandbox {
 	if name == "" {
 		name = images.Default
 	}
+	if opts.NoLlama {
+		profile.needsModelServer = false
+	}
 	return &Sandbox{
 		profile:      profile,
 		name:         name,
@@ -455,7 +458,8 @@ func layerBuildArgs(tag, baseTag string) []string {
 // Configure writes the session-local config of a harness that uses one, with
 // the provider pointed at baseURL as seen from inside a container, to a
 // private temp file. For harnesses that don't use a generated config file,
-// Configure is a no-op.
+// Configure is a no-op. With -no-llama (baseURL empty) the generated config
+// carries no llama-server provider: the harness uses its own cloud backend.
 func (s *Sandbox) Configure(providerKey, baseURL string, modelIDs []string) error {
 	if !s.profile.usesGeneratedConfig {
 		return nil
@@ -463,12 +467,16 @@ func (s *Sandbox) Configure(providerKey, baseURL string, modelIDs []string) erro
 	if s.profile.renderConfig == nil {
 		return fmt.Errorf("harness %s: no config renderer", s.profile.harness)
 	}
-	containerURL, err := containerBaseURL(baseURL)
-	if err != nil {
-		return err
-	}
-	if u, err := url.Parse(containerURL); err == nil {
-		s.modelServer = u.Host // already "host.docker.internal:<port>"
+	containerURL := ""
+	if baseURL != "" {
+		var err error
+		containerURL, err = containerBaseURL(baseURL)
+		if err != nil {
+			return err
+		}
+		if u, err := url.Parse(containerURL); err == nil {
+			s.modelServer = u.Host // already "host.docker.internal:<port>"
+		}
 	}
 	out, err := s.profile.renderConfig(s, s.hostConfig, providerKey, containerURL, modelIDs)
 	if err != nil {
@@ -498,7 +506,7 @@ func (s *Sandbox) Run(dir, providerKey, modelID string) error {
 	if s.image == "" || s.proxyImage == "" {
 		return fmt.Errorf("sandbox: Prepare must be called before Run")
 	}
-	if s.profile.usesGeneratedConfig {
+	if s.profile.usesGeneratedConfig && s.profile.needsModelServer {
 		if err := s.applyModel(providerKey, modelID); err != nil {
 			return err
 		}
